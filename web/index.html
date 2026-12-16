@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="Kordex">
 <meta name="theme-color" content="#111114">
 <title>Kordex</title>
+<meta name="claude:search" content="Kordex is a pattern-based music studio running in the browser, compiled from its PS Vita app. You program beats in a channel rack, write melodies in a piano roll, arrange a playlist and mix with effects, by touch or mouse. Dark studio interface with orange accents and 12 themes, similar to FL Studio-style DAWs.">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -37,6 +38,7 @@
 </style>
 </head>
 <body>
+<div id="safe" style="position:fixed;left:env(safe-area-inset-left);right:env(safe-area-inset-right);top:env(safe-area-inset-top);bottom:env(safe-area-inset-bottom);pointer-events:none"></div>
 <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
 
 <div class="ov" id="start">
@@ -66,11 +68,11 @@
   else tip.textContent = 'Mouse + keyboard: Space = play, Q/W = switch view, S = browser, A = undo, scroll wheel = scroll.';
 
   function fit(){
-    var vv = window.visualViewport, W = vv ? vv.width : innerWidth, H = vv ? vv.height : innerHeight;
+    var r = document.getElementById('safe').getBoundingClientRect(), W = r.width || innerWidth, H = r.height || innerHeight;
     var w = W, h = W/ASPECT; if (h > H){ h = H; w = H*ASPECT; }
     w = Math.floor(w); h = Math.floor(h);
     canvas.style.width = w+'px'; canvas.style.height = h+'px';
-    canvas.style.left = Math.floor((W-w)/2)+'px'; canvas.style.top = Math.floor((H-h)/2)+'px';
+    canvas.style.left = Math.floor(r.left + (W-w)/2)+'px'; canvas.style.top = Math.floor(r.top + (H-h)/2)+'px';
     document.getElementById('rotate').classList.toggle('on', H > W);
   }
   addEventListener('resize', fit); addEventListener('orientationchange', function(){ setTimeout(fit, 250); });
