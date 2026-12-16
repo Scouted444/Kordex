@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kordex">
+<meta name="theme-color" content="#111114">
+<title>Kordex</title>
+<meta name="claude:search" content="Kordex is a pattern-based music studio running in the browser, compiled from its PS Vita app. You program beats in a channel rack, write melodies in a piano roll, arrange a playlist and mix with effects, by touch or mouse. Dark studio interface with orange accents and 12 themes, similar to FL Studio-style DAWs.">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  html,body{margin:0;height:100%;background:#0c0c0f;overflow:hidden;overscroll-behavior:none;
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
+    font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;color:#e8e8ec}
+  #canvas{position:absolute;display:block;touch-action:none;outline:none;background:#000;image-rendering:auto}
+  .ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+    background:radial-gradient(ellipse at 30% 20%,#3b2414 0%,#14141a 55%,#0b0b0e 100%);z-index:5;text-align:center;padding:20px;box-sizing:border-box}
+  .ov img{width:132px;height:132px;filter:drop-shadow(0 10px 24px rgba(0,0,0,.6))}
+  .ov h1{margin:0;font-size:42px;letter-spacing:-1px}
+  .ov p{margin:0;color:#a9abb4;font-size:15px;max-width:440px;line-height:1.45}
+  .btn{margin-top:6px;padding:14px 34px;border-radius:999px;border:0;font-size:18px;font-weight:700;color:#1a0d04;
+    background:linear-gradient(#ffb45a,#f0741e);box-shadow:0 6px 20px rgba(240,116,30,.35);cursor:pointer}
+  .btn[disabled]{opacity:.45}
+  .bar{width:220px;height:6px;border-radius:3px;background:#2a2b31;overflow:hidden}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ffb45a,#f0741e);transition:width .2s}
+  #rotate{display:none;z-index:6}
+  #rotate svg{width:84px;height:84px;animation:rot 2.2s ease-in-out infinite}
+  @keyframes rot{0%,25%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
+  @media (orientation:portrait) and (max-width:820px){ #rotate.on{display:flex} }
+  .tip{font-size:13px!important;color:#7d8090!important}
+  @media (max-height:460px){ .ov{gap:8px} .ov img{width:84px;height:84px} .ov h1{font-size:30px} .ov p{font-size:13px} .btn{padding:10px 28px;font-size:16px} }
+  #keys{position:fixed;right:10px;bottom:8px;font-size:11px;color:#555a66;z-index:1;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="safe" style="position:fixed;left:env(safe-area-inset-left);right:env(safe-area-inset-right);top:env(safe-area-inset-top);bottom:env(safe-area-inset-bottom);pointer-events:none"></div>
+<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+
+<div class="ov" id="start">
+  <img src="icon-512.png" alt="">
+  <h1>Kordex</h1>
+  <p>A full music studio: channel rack, piano roll, playlist, mixer, 7 synths, 9 effects and 12 themes.</p>
+  <div class="bar" id="bar"><i id="barFill"></i></div>
+  <button class="btn" id="go" disabled>Loading…</button>
+  <p class="tip" id="tip"></p>
+</div>
+
+<div class="ov" id="rotate">
+  <svg viewBox="0 0 24 24" fill="none" stroke="#ffb45a" stroke-width="1.6" stroke-linecap="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>
+  <h1 style="font-size:26px">Turn your phone sideways</h1>
+  <p>Kordex is laid out for landscape, like the Vita screen.</p>
+</div>
+
+<script>
+(function(){
+  var ASPECT = 960/544;
+  var canvas = document.getElementById('canvas');
+  var isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+  var standalone = window.navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  var tip = document.getElementById('tip');
+  if (isIOS && !standalone) tip.textContent = 'Tip: tap Share → "Add to Home Screen" to run it full screen like an app. Turn off silent mode to hear it.';
+  else if ('ontouchstart' in window) tip.textContent = 'Turn your phone sideways for the best fit.';
+  else tip.textContent = 'Mouse + keyboard: Space = play, Q/W = switch view, S = browser, A = undo, scroll wheel = scroll.';
+
+  function fit(){
+    var r = document.getElementById('safe').getBoundingClientRect(), W = r.width || innerWidth, H = r.height || innerHeight;
+    var w = W, h = W/ASPECT; if (h > H){ h = H; w = H*ASPECT; }
+    w = Math.floor(w); h = Math.floor(h);
+    canvas.style.width = w+'px'; canvas.style.height = h+'px';
+    canvas.style.left = Math.floor(r.left + (W-w)/2)+'px'; canvas.style.top = Math.floor(r.top + (H-h)/2)+'px';
+    document.getElementById('rotate').classList.toggle('on', H > W);
+  }
+  addEventListener('resize', fit); addEventListener('orientationchange', function(){ setTimeout(fit, 250); });
+  if (window.visualViewport) visualViewport.addEventListener('resize', fit);
+  fit();
+
+  // stop iOS zoom / scroll / long-press menus
+  ['gesturestart','gesturechange','gestureend'].forEach(function(t){ document.addEventListener(t, function(e){ e.preventDefault(); }, {passive:false}); });
+  document.addEventListener('touchmove', function(e){ e.preventDefault(); }, {passive:false});
+  document.addEventListener('dblclick', function(e){ e.preventDefault(); }, {passive:false});
+
+  // iPhone: Web Audio is muted by the ring/silent switch unless a media element is playing.
+  var silent;
+  function silentWav(){
+    var n=4800, b=new ArrayBuffer(44+n*2), v=new DataView(b);
+    function s(o,t){ for(var i=0;i<t.length;i++) v.setUint8(o+i,t.charCodeAt(i)); }
+    s(0,'RIFF'); v.setUint32(4,36+n*2,true); s(8,'WAVE'); s(12,'fmt '); v.setUint32(16,16,true); v.setUint16(20,1,true);
+    v.setUint16(22,1,true); v.setUint32(24,48000,true); v.setUint32(28,96000,true); v.setUint16(32,2,true); v.setUint16(34,16,true);
+    s(36,'data'); v.setUint32(40,n*2,true);
+    return URL.createObjectURL(new Blob([b],{type:'audio/wav'}));
+  }
+  function unlockAudio(){
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch(e){}
+    if (isIOS && !silent){ silent = new Audio(silentWav()); silent.loop = true; silent.setAttribute('playsinline',''); silent.play().catch(function(){}); }
+    var ctx = Module.SDL2 && Module.SDL2.audioContext;
+    if (ctx && ctx.state !== 'running') ctx.resume();
+  }
+  ['touchend','mousedown','keydown'].forEach(function(t){ document.addEventListener(t, unlockAudio, true); });
+
+  var go = document.getElementById('go');
+  go.onclick = function(){
+    unlockAudio();
+    document.getElementById('start').style.display = 'none';
+    var el = document.documentElement;
+    if (!isIOS && el.requestFullscreen && ('ontouchstart' in window)) el.requestFullscreen().catch(function(){});
+    try { screen.orientation.lock('landscape').catch(function(){}); } catch(e){}
+    canvas.focus(); fit();
+  };
+
+  window.Module = {
+    canvas: canvas,
+    print: function(t){ console.log(t); }, printErr: function(t){ console.warn(t); },
+    setStatus: function(t){
+      var m = /\((\d+(\.\d+)?)\/(\d+)\)/.exec(t);
+      if (m) document.getElementById('barFill').style.width = (100*m[1]/m[3])+'%';
+    },
+    onKordexReady: function(){
+      document.getElementById('barFill').style.width = '100%';
+      go.disabled = false; go.textContent = 'Tap to start';
+      fit();
+    }
+  };
+})();
+</script>
+<script async src="kordex.js"></script>
+</body>
+</html>
