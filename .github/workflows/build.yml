@@ -1,0 +1,79 @@
+name: Build Kordex
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  vita:
+    runs-on: ubuntu-latest
+    env:
+      VITASDK: /home/runner/vitasdk
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install VitaSDK
+        run: |
+          git clone --depth 1 https://github.com/vitasdk/vdpm
+          cd vdpm
+          ./bootstrap-vitasdk.sh
+          export PATH=$VITASDK/bin:$PATH
+          ./install-all.sh
+      - name: Build kordex.vpk
+        run: |
+          export PATH=$VITASDK/bin:$PATH
+          cmake -B build
+          cmake --build build -j2
+          cp build/kordex.vpk kordex.vpk
+      - uses: actions/upload-artifact@v4
+        with: { name: kordex-vpk, path: kordex.vpk }
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the PC version (for testing on a computer)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq libsdl2-dev
+          cmake -B build-pc -DPC_BUILD=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-pc -j2
+          cp build-pc/kordex kordex-linux-x64
+      - uses: actions/upload-artifact@v4
+        with: { name: kordex-linux, path: kordex-linux-x64 }
+
+  release:
+    needs: [vita, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: kordex-vpk }
+      - uses: actions/download-artifact@v4
+        with: { name: kordex-linux }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Kordex build ${{ github.run_number }}
+          make_latest: true
+          files: |
+            kordex.vpk
+            kordex-linux-x64
+          body: |
+            ## 🎛️ Kordex build ${{ github.run_number }}
+
+            **Download `kordex.vpk`** and install it on your PS Vita with **VitaShell**.
+            The *Neon Drive* demo loads on first launch. Press **START** to play it.
+
+            `kordex-linux-x64` is the same app for Linux PCs, so you can try it with a mouse and keyboard (needs SDL2).
+
+            | Button | Action |
+            |:--|:--|
+            | START | Play / stop |
+            | SELECT | Pattern / song mode |
+            | L / R | Previous / next view |
+            | △ | Browser |
+            | □ | Undo (L + □ redo) |
+
+            Commit: ${{ github.sha }}
