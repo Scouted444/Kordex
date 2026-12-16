@@ -1,5 +1,22 @@
 // Entry point: SDL window/renderer, input (touch, mouse, Vita buttons, sticks, keyboard).
 #include "app.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#include <emscripten/html5.h>
+void web_download(const char* path) {
+    EM_ASM({
+        var p = UTF8ToString($0);
+        try {
+            var data = FS.readFile(p);
+            var blob = new Blob([data], {type: 'audio/wav'});
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(blob); a.download = p.split('/').pop();
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
+        } catch (e) { console.log(e); }
+    }, path);
+}
+#endif
 
 #ifdef __vita__
 int _newlib_heap_size_user = 192 * 1024 * 1024;
@@ -32,24 +49,14 @@ static u32 keyToButton(SDL_Keycode k) {
     return 0;
 }
 
-int main(int argc, char** argv) {
-    (void)argc; (void)argv;
-    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
-    SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) < 0) return 1;
-    SDL_Window* win = SDL_CreateWindow(APP_NAME, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, SCREEN_W, SCREEN_H,
-                                       g_isVita ? 0 : SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
-    SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-    if (!ren) ren = SDL_CreateRenderer(win, -1, 0);
-    SDL_RenderSetLogicalSize(ren, SCREEN_W, SCREEN_H);
-    SDL_Joystick* joy = SDL_NumJoysticks() > 0 ? SDL_JoystickOpen(0) : NULL;
-    SDL_GameController* pad = NULL;
-    if (!g_isVita) for (int i = 0; i < SDL_NumJoysticks(); i++) if (SDL_IsGameController(i)) { pad = SDL_GameControllerOpen(i); break; }
-    (void)joy;
-    app_init(ren);
-    u32 last = SDL_GetTicks();
-    int running = 1;
-    while (running) {
+static SDL_Window* win;
+static SDL_Renderer* ren;
+static SDL_Joystick* joy;
+static SDL_GameController* pad;
+static u32 last;
+static int running = 1;
+
+static void frame(void) {
         IN.pressed = IN.released = IN.doubleTap = IN.longPress = 0;
         IN.dx = IN.dy = 0; IN.bPressed = IN.bRepeat = 0; IN.wheel = 0;
         SDL_Event e;
@@ -60,9 +67,15 @@ int main(int argc, char** argv) {
             case SDL_MOUSEMOTION: if (e.motion.which != SDL_TOUCH_MOUSEID) pointerMove(e.motion.x, e.motion.y); break;
             case SDL_MOUSEBUTTONUP: if (e.button.which != SDL_TOUCH_MOUSEID && e.button.button == SDL_BUTTON_LEFT) pointerUp(e.button.x, e.button.y); break;
             case SDL_MOUSEWHEEL: IN.wheel += e.wheel.y; break;
+#ifdef __EMSCRIPTEN__
+            case SDL_FINGERDOWN: if (!IN.down) pointerDown(e.tfinger.x * SCREEN_W, e.tfinger.y * SCREEN_H); break;
+            case SDL_FINGERMOTION: pointerMove(e.tfinger.x * SCREEN_W, e.tfinger.y * SCREEN_H); break;
+            case SDL_FINGERUP: pointerUp(e.tfinger.x * SCREEN_W, e.tfinger.y * SCREEN_H); break;
+#else
             case SDL_FINGERDOWN: if (e.tfinger.touchId == SDL_GetTouchDevice(0) && !IN.down) pointerDown(e.tfinger.x * SCREEN_W, e.tfinger.y * SCREEN_H); break;
             case SDL_FINGERMOTION: if (e.tfinger.touchId == SDL_GetTouchDevice(0)) pointerMove(e.tfinger.x * SCREEN_W, e.tfinger.y * SCREEN_H); break;
             case SDL_FINGERUP: if (e.tfinger.touchId == SDL_GetTouchDevice(0)) pointerUp(e.tfinger.x * SCREEN_W, e.tfinger.y * SCREEN_H); break;
+#endif
 #ifdef __vita__
             case SDL_JOYBUTTONDOWN: if (e.jbutton.button < 12) { IN.buttons |= VMAP[e.jbutton.button]; IN.bPressed |= VMAP[e.jbutton.button]; IN.bRepeat |= VMAP[e.jbutton.button]; repeatAt[e.jbutton.button] = SDL_GetTicks() + 350; } break;
             case SDL_JOYBUTTONUP: if (e.jbutton.button < 12) IN.buttons &= ~VMAP[e.jbutton.button]; break;
@@ -95,9 +108,66 @@ int main(int argc, char** argv) {
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderPresent(ren);
         if (app_wants_quit()) running = 0;
-    }
+#ifdef __EMSCRIPTEN__
+        static u32 lastSync;
+        if (now - lastSync > 3000) { lastSync = now; EM_ASM({ if (!Module.syncing) { Module.syncing = 1; FS.syncfs(false, function(){ Module.syncing = 0; }); } }); }
+#endif
+}
+
+#ifdef __EMSCRIPTEN__
+static void fitCanvas(void) {
+    double w, h; emscripten_get_element_css_size("#canvas", &w, &h);
+    if (w > 0 && h > 0) SDL_SetWindowSize(win, (int)w, (int)h);
+}
+static EM_BOOL onResize(int t, const EmscriptenUiEvent* e, void* u) { (void)t; (void)e; (void)u; fitCanvas(); return 0; }
+EMSCRIPTEN_KEEPALIVE void kordex_start(void);
+#endif
+
+static void startApp(void) {
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+    SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+#ifdef __EMSCRIPTEN__
+    SDL_SetHint(SDL_HINT_EMSCRIPTEN_KEYBOARD_ELEMENT, "#canvas");
+#endif
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) < 0) { running = 0; return; }
+    win = SDL_CreateWindow(APP_NAME, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, SCREEN_W, SCREEN_H,
+                                       g_isVita ? 0 : SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+    ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!ren) ren = SDL_CreateRenderer(win, -1, 0);
+    SDL_RenderSetLogicalSize(ren, SCREEN_W, SCREEN_H);
+    joy = SDL_NumJoysticks() > 0 ? SDL_JoystickOpen(0) : NULL;
+    if (!g_isVita) for (int i = 0; i < SDL_NumJoysticks(); i++) if (SDL_IsGameController(i)) { pad = SDL_GameControllerOpen(i); break; }
+    (void)joy;
+    app_init(ren);
+    last = SDL_GetTicks();
+}
+
+#ifdef __EMSCRIPTEN__
+// Called from JS once the saved files have been loaded from browser storage.
+void kordex_start(void) {
+    startApp();
+    fitCanvas();
+    emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, 0, onResize);
+    EM_ASM({ if (Module.onKordexReady) Module.onKordexReady(); });
+    emscripten_set_main_loop(frame, 0, 0);
+}
+int main(int argc, char** argv) {
+    (void)argc; (void)argv;
+    EM_ASM({
+        FS.mkdir('/kordex');
+        FS.mount(IDBFS, {}, '/kordex');
+        FS.syncfs(true, function(err) { Module.ccall('kordex_start', null, [], []); });
+    });
+    return 0;
+}
+#else
+int main(int argc, char** argv) {
+    (void)argc; (void)argv;
+    startApp();
+    while (running) frame();
     app_quit_save();
     audio_shutdown();
     SDL_Quit();
     return 0;
 }
+#endif

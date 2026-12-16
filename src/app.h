@@ -223,6 +223,9 @@ void fx_process(int mixIdx, int slot, float* L, float* R, int n);
 void fx_reset_all(void);
 
 // ================================================================== platform
+#ifdef __EMSCRIPTEN__
+void web_download(const char* path);
+#endif
 const char* data_dir(void);                      // ux0:data/kordex or ./data
 int  list_dir(const char* sub, const char* ext, char names[][64], int max);
 void ensure_dirs(void);

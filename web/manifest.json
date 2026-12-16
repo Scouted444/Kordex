@@ -1,0 +1,14 @@
+{
+  "name": "Kordex",
+  "short_name": "Kordex",
+  "description": "A full pattern-based music studio",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0c0c0f",
+  "theme_color": "#111114",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

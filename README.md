@@ -14,7 +14,13 @@ Channel rack, piano roll, playlist, a 16-track mixer, 7 instruments, 9 effects a
 
 <p align="center"><img src="docs/playlist.png" width="720"></p>
 
-## Install
+## Try it in your browser (or on iPhone)
+
+**[▶ scouted444.github.io/kordex](https://scouted444.github.io/kordex/)** runs the same app, compiled to WebAssembly.
+On iPhone, open it in Safari, turn your phone sideways and tap **Start**. For full screen, tap Share → **Add to Home Screen**.
+Turn off silent mode to hear it. Songs save in the browser, and **Export WAV** downloads the file.
+
+## Install on Vita
 
 1. Download **`kordex.vpk`** from the [latest release](https://github.com/Scouted444/kordex/releases/latest).
 2. Copy it to your Vita and install it with **VitaShell** (needs HENkaku / Ensō).

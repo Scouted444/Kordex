@@ -44,14 +44,38 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: kordex-linux, path: kordex-linux-x64 }
 
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mymindstorm/setup-emsdk@v14
+      - name: Build the browser / iPhone version
+        run: |
+          pip install cairocffi pillow
+          sh web/build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: site, path: site }
+
   release:
-    needs: [vita, linux]
+    needs: [vita, linux, web]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with: { name: kordex-vpk }
       - uses: actions/download-artifact@v4
         with: { name: kordex-linux }
+      - uses: actions/download-artifact@v4
+        with: { name: site, path: site }
+      - name: Deploy the web version to the gh-pages branch
+        run: |
+          cd site
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          touch .nojekyll
+          git add -A
+          git commit -qm "Deploy web build for ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
@@ -65,6 +89,8 @@ jobs:
 
             **Download `kordex.vpk`** and install it on your PS Vita with **VitaShell**.
             The *Neon Drive* demo loads on first launch. Press **START** to play it.
+
+            📱 **Try it in your browser / on iPhone:** https://scouted444.github.io/kordex/
 
             `kordex-linux-x64` is the same app for Linux PCs, so you can try it with a mouse and keyboard (needs SDL2).
 

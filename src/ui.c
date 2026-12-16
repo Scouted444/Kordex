@@ -567,6 +567,9 @@ void app_frame(float dt) {
         transport_stop();
         int r = export_wav(p, exportProgress);
         char b[160]; snprintf(b, sizeof b, r == 0 ? "Exported to %s" : "Export failed", p);
+#ifdef __EMSCRIPTEN__
+        if (r == 0) { web_download(p); snprintf(b, sizeof b, "Exported - check your downloads"); }
+#endif
         toast(b);
     }
     if (menuId) drawMenu();

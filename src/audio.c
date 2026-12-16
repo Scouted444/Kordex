@@ -686,7 +686,11 @@ void audio_init(void) {
     want.freq = SR; want.format = AUDIO_S16SYS; want.channels = 2;
     want.samples = CFG.latency == 0 ? 512 : CFG.latency == 2 ? 2048 : 1024;
     want.callback = audioCallback;
-    if (SDL_OpenAudio(&want, &have) < 0) { SDL_Log("audio: %s", SDL_GetError()); return; }
+#ifdef __EMSCRIPTEN__
+    if (want.samples < 2048) want.samples = 2048;   // browsers need a bigger buffer to avoid crackle
+#endif
+    (void)have;
+    if (SDL_OpenAudio(&want, NULL) < 0) { SDL_Log("audio: %s", SDL_GetError()); return; }
     dev = 1;
     SDL_PauseAudio(0);
 }

@@ -7,6 +7,9 @@
 #ifdef __vita__
 int g_isVita = 1;
 const char* data_dir(void) { return "ux0:data/kordex"; }
+#elif defined(__EMSCRIPTEN__)
+int g_isVita = 0;
+const char* data_dir(void) { return "/kordex"; }
 #else
 int g_isVita = 0;
 const char* data_dir(void) { const char* e = getenv("KORDEX_DATA"); return e ? e : "kordex_data"; }

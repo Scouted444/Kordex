@@ -3,3 +3,4 @@ build-pc/
 *.vpk
 *.velf
 eboot.bin
+site/
