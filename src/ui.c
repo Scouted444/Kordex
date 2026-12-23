@@ -164,9 +164,11 @@ void tooltip(const char* s) { valueTip(IN.x, IN.y - 10, s); }
 static u32 menuId, menuDoneId;
 static int menuResult = -1, menuN;
 static float menuX, menuY;
+static u32 menuOpenFrame;   // the tap that opens a menu must not also close it
+static u32 overlayOpenFrame = 0xffffffff; // same for dialogs
 static const char* const* menuItems;
 int menu_open(u32 id, float x, float y, const char* const* items, int n) {
-    menuId = id; menuItems = items; menuN = n; menuX = x; menuY = y;
+    menuId = id; menuItems = items; menuN = n; menuX = x; menuY = y; menuOpenFrame = U.frame;
     float w = 0; for (int i = 0; i < n; i++) { float tw = g_textw(F_BODY, items[i]); if (tw > w) w = tw; }
     w += 30; float h = n * 26 + 8;
     if (menuX + w > SCREEN_W - 4) menuX = SCREEN_W - 4 - w;
@@ -178,6 +180,7 @@ int menu_result(u32 id) { if (menuDoneId == id && menuResult >= 0) { int r = men
 static void drawMenu(void) {
     float w = 0; for (int i = 0; i < menuN; i++) { float tw = g_textw(F_BODY, menuItems[i]); if (tw > w) w = tw; }
     w += 30; float h = menuN * 26 + 8;
+    int tap = IN.pressed && U.frame != menuOpenFrame;
     g_shadow(menuX, menuY, w, h, 8, 120);
     g_round(menuX, menuY, w, h, 8, T->bg2);
     g_rframe(menuX, menuY, w, h, 8, 1, T->border);
@@ -186,9 +189,9 @@ static void drawMenu(void) {
         if (!strcmp(menuItems[i], "-")) { g_rect(menuX + 8, y + 12, w - 16, 1, T->border); continue; }
         if (over(menuX, y, w, 26)) g_round(menuX + 4, y, w - 8, 26, 5, col_a(T->accent, 70));
         g_text(F_BODY, menuX + 14, y + 6, menuItems[i], T->text);
-        if (IN.pressed && over(menuX, y, w, 26)) { menuResult = i; menuDoneId = menuId; menuId = 0; IN.pressed = 0; }
+        if (tap && over(menuX, y, w, 26)) { menuResult = i; menuDoneId = menuId; menuId = 0; IN.pressed = 0; }
     }
-    if (IN.pressed && !over(menuX, menuY, w, h)) { menuId = 0; IN.pressed = 0; }
+    if (tap && !over(menuX, menuY, w, h)) { menuId = 0; IN.pressed = 0; }
 }
 
 // ------------------------------------------------------------------ on-screen keyboard
@@ -196,6 +199,7 @@ static int kbOpen, kbTag, kbDoneTag = -1, kbShift = 1, kbMax;
 static char kbTitle[48], kbBuf[64];
 static char* kbTarget;
 void kb_open(const char* title, char* target, int maxlen, int tag) {
+    overlayOpenFrame = U.frame;
     kbOpen = 1; kbTag = tag; kbTarget = target; kbMax = maxlen < 63 ? maxlen : 63;
     strncpy(kbTitle, title, 47); strncpy(kbBuf, target, 63); kbBuf[kbMax] = 0; kbShift = 0;
 }
@@ -233,7 +237,7 @@ static void drawKb(void) {
 // ------------------------------------------------------------------ confirm dialog
 static int cfOpen, cfTag, cfRes = -1, cfResTag = -1;
 static char cfText[128];
-void confirm_open(const char* text, int tag) { cfOpen = 1; cfTag = tag; strncpy(cfText, text, 127); }
+void confirm_open(const char* text, int tag) { overlayOpenFrame = U.frame; cfOpen = 1; cfTag = tag; strncpy(cfText, text, 127); }
 int confirm_result(int tag) { if (cfResTag == tag) { cfResTag = -1; return cfRes; } return -1; }
 static void drawConfirm(void) {
     g_rect(0, 0, SCREEN_W, SCREEN_H, col_a(0, 140));
@@ -248,7 +252,7 @@ static void drawConfirm(void) {
 // ------------------------------------------------------------------ file dialog (open project)
 static int fdOpen, fdN, fdScroll;
 static char fdNames[64][64];
-void do_open_dialog(void) { fdN = list_dir("projects", ".kdx", fdNames, 64); fdOpen = 1; fdScroll = 0; }
+void do_open_dialog(void) { overlayOpenFrame = U.frame; fdN = list_dir("projects", ".kdx", fdNames, 64); fdOpen = 1; fdScroll = 0; }
 static void drawFileDialog(void) {
     g_rect(0, 0, SCREEN_W, SCREEN_H, col_a(0, 140));
     float w = 560, h = 420, x = (SCREEN_W - w) / 2, y = 62;
@@ -483,7 +487,7 @@ static void handleMenus(void) {
         else { static const float BP[4] = {90, 120, 140, 174}; S.bpm = BP[r - 4]; }
     }
     if ((r = menu_result(helpMenuId)) >= 0) {
-        if (r == 0) helpOpen = 1;
+        if (r == 0) helpOpen = 1, overlayOpenFrame = U.frame;
         else toast(APP_NAME " " APP_VERSION " - a pocket studio by the FL DS project");
     }
     if (confirm_result(1) == 1) new_project();
@@ -559,6 +563,7 @@ void app_frame(float dt) {
     topBar();
     handleMenus();
     IN.pressed = savedPressed;
+    if (overlayOpenFrame == U.frame) IN.pressed = 0;
     uiInput = 1;
     if (exportReq) {
         exportReq = 0;
