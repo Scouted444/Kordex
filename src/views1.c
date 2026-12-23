@@ -90,7 +90,7 @@ void view_rack(void) {
         knob(&C->vol, 0, 127, 100, x + 70, ry + rowH / 2 - 1, 9, T->accent);
         // mixer route
         sprintf(b, "%d", C->mix);
-        g_round(x + 88, ry + 7, 26, 20, 4, T->lcd);
+        g_well(x + 88, ry + 7, 26, 20, 4, T->lcd);
         g_textc(F_BOLD, x + 88, ry + 9, 26, C->mix ? b : "M", T->lcdText);
         if (hit(x + 88, ry + 4, 26, 26)) {
             static const char* R[17] = {"Master", "Insert 1", "Insert 2", "Insert 3", "Insert 4", "Insert 5", "Insert 6", "Insert 7", "Insert 8", "Insert 9", "Insert 10", "Insert 11", "Insert 12", "Insert 13", "Insert 14", "Insert 15", "Insert 16"};
@@ -100,8 +100,8 @@ void view_rack(void) {
         Col gc = GENS[C->gen].color;
         float nx = x + 120, nw = 140;
         int down = uiInput && IN.down && held_in(nx, ry + 3, nw, rowH - 8);
-        g_roundg(nx, ry + 3, nw, rowH - 8, T->radius, col_shade(sel ? col_mix(T->panel2, T->accent, .25f) : T->panel2, down ? .1f : .05f), col_shade(T->panel2, -.12f));
-        g_rect(nx, ry + 3, 4, rowH - 8, patCol(C->color));
+        g_bevel(nx, ry + 3, nw, rowH - 8, T->radius + 1, sel ? col_mix(T->panel2, T->accent, .25f) : T->panel2, down ? BV_DOWN : 0);
+        g_round(nx + 2, ry + 5, 4, rowH - 12, 2, patCol(C->color));
         g_textfit(F_BOLD, nx + 10, ry + 6, nw - 30, C->name, T->text);
         g_text(F_SMALL, nx + 10, ry + 20, GENS[C->gen].tag, gc);
         float mlev = clampf(chMeter[c] * 1.2f, 0, 1);
@@ -128,8 +128,7 @@ void view_rack(void) {
                 int vel = 100;
                 for (int i = 0; i < l->count; i++) if (l->n[i].pos == gs * STEP_TICKS) { on = 1; vel = l->n[i].vel; }
                 Col face = on ? col_mix(col_shade(T->stepOn, -.35f), T->stepOn, vel / 127.f) : ((gs >> 2) & 1 ? T->stepB : T->stepA);
-                g_roundg(bx + 1, ry + 4, sw - 3, rowH - 10, 3, col_shade(face, .1f), col_shade(face, -.1f));
-                if (!on) g_rect(bx + 4, ry + rowH - 12, sw - 9, 2, col_shade(face, -.3f));
+                g_bevel(bx + 1, ry + 4, sw - 3, rowH - 11, 4, face, on ? BV_LIT | BV_NOGLOW : 0);
                 if (playing >= 0 && playing / STEP_TICKS == gs) g_rframe(bx + 1, ry + 4, sw - 3, rowH - 10, 3, 1, T->accent);
             }
             if (uiInput && IN.pressed && over(sx, ry + 2, shown * sw, rowH - 4)) {
@@ -525,7 +524,7 @@ void view_playlist(void) {
         float ry = listTop + prow * rh;
         if (prow++ > maxRows) break;
         int on = q2 == S.curPat;
-        g_round(px + 4, ry, pw - 8, rh - 3, 4, on ? col_mix(T->panel2, patCol(S.pat[q2].color), .45f) : T->panel);
+        g_bevel(px + 4, ry, pw - 8, rh - 4, 4, on ? col_mix(T->panel2, patCol(S.pat[q2].color), .45f) : T->panel2, on ? BV_LIT | BV_NOGLOW : 0);
         g_round(px + 7, ry + 4, 5, rh - 11, 2, patCol(S.pat[q2].color));
         g_textfit(F_BODY, px + 16, ry + 4, pw - 24, S.pat[q2].name, T->text);
         if (hit(px + 4, ry, pw - 8, rh - 3)) {

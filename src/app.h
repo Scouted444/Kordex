@@ -38,6 +38,11 @@ typedef u32 Col;   // 0xAARRGGBB
 Col col_a(Col c, int a);
 Col col_mix(Col a, Col b, float t);
 Col col_shade(Col c, float amt);   // -1..1
+enum { BV_UP = 0, BV_DOWN = 1, BV_LIT = 2, BV_NOGLOW = 4 };
+void g_bevel(float x, float y, float w, float h, float r, Col base, int state);
+void g_well(float x, float y, float w, float h, float r, Col base);
+void g_dome(float cx, float cy, float r, Col base);
+void g_radial(float cx, float cy, float r, Col in, Col out);
 void gfx_init(SDL_Renderer* r);
 void gfx_begin(void);
 void gfx_end(void);

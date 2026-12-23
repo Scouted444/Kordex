@@ -22,11 +22,14 @@ typedef struct {
     // eq: 3 biquads x 2 ch
     float bq[3][5], zL[3][2], zR[3][2]; u8 eqp[3];
     // comp
-    float envC;
+    float envC, gC;
     // filter
     float f1L, f2L, f1R, f2R;
 } FxState;
 static FxState* ST[NMIX][NFX];
+// cheap helpers: the Vita's ARMv7 CPU runs floorf/tanhf/sinf/powf as slow library calls
+static inline float ffloor(float x) { int i = (int)x; return (float)(x < i ? i - 1 : i); }
+static inline float ftanh(float x) { if (x < -3) return -1; if (x > 3) return 1; float x2 = x * x; return x * (27 + x2) / (27 + 9 * x2); }
 
 static void freeState(FxState* s) {
     if (!s) return;
@@ -129,16 +132,21 @@ void fx_process(int m, int slot, float* L, float* R, int n) {
     }
     case FX_CHORUS: {
         float rate = 0.1f + p[0] / 127.f * 3, depth = 20 + p[1] / 127.f * 400;
+        float ph0 = s->lfo, ph1 = s->lfo + rate * n / SR;
+        float sl0 = sinf(6.2831853f * ph0), cl0 = cosf(6.2831853f * ph0), sl1 = sinf(6.2831853f * ph1), cl1 = cosf(6.2831853f * ph1);
+        s->lfo = ph1 - ffloor(ph1);
+        float invN = 1.f / n;
         for (int i = 0; i < n; i++) {
             s->dl[s->didx] = L[i]; s->dr[s->didx] = R[i];
-            s->lfo += rate / SR; if (s->lfo >= 1) s->lfo -= 1;
-            float ml = 600 + depth * (0.5f + 0.5f * sinf(6.2831853f * s->lfo)), mr = 600 + depth * (0.5f + 0.5f * cosf(6.2831853f * s->lfo));
+            float k = i * invN, sv = sl0 + (sl1 - sl0) * k, cv = cl0 + (cl1 - cl0) * k;
+            float ml = 600 + depth * (0.5f + 0.5f * sv), mr = 600 + depth * (0.5f + 0.5f * cv);
             float rl = s->didx - ml, rr = s->didx - mr;
             if (rl < 0) rl += s->dlen;
             if (rr < 0) rr += s->dlen;
             int il = (int)rl, ir = (int)rr; float fl = rl - il, fr = rr - ir;
-            float yl = s->dl[il] + (s->dl[(il + 1) % s->dlen] - s->dl[il]) * fl;
-            float yr = s->dr[ir] + (s->dr[(ir + 1) % s->dlen] - s->dr[ir]) * fr;
+            int il1 = il + 1 >= s->dlen ? 0 : il + 1, ir1 = ir + 1 >= s->dlen ? 0 : ir + 1;
+            float yl = s->dl[il] + (s->dl[il1] - s->dl[il]) * fl;
+            float yr = s->dr[ir] + (s->dr[ir1] - s->dr[ir]) * fr;
             if (++s->didx >= s->dlen) s->didx = 0;
             L[i] = L[i] * (1 - wet * 0.5f) + yl * wet; R[i] = R[i] * (1 - wet * 0.5f) + yr * wet;
         }
@@ -146,10 +154,16 @@ void fx_process(int m, int slot, float* L, float* R, int n) {
     }
     case FX_PHASER: {
         float rate = 0.05f + p[0] / 127.f * 2, depth = p[1] / 127.f, fb = p[2] / 127.f * 0.85f;
+        float ph0 = s->lfo, ph1 = s->lfo + rate * n / SR;
+        s->lfo = ph1 - ffloor(ph1);
+        float ac[2];
+        for (int e = 0; e < 2; e++) {
+            float sw = 0.5f + 0.5f * sinf(6.2831853f * (e ? ph1 : ph0)) * depth;
+            float fc = 200 * powf(20, sw), g = tanf(3.14159f * fc / SR); ac[e] = (g - 1) / (g + 1);
+        }
+        float invN = 1.f / n;
         for (int i = 0; i < n; i++) {
-            s->lfo += rate / SR; if (s->lfo >= 1) s->lfo -= 1;
-            float sw = 0.5f + 0.5f * sinf(6.2831853f * s->lfo) * depth;
-            float fc = 200 * powf(20, sw), g = tanf(3.14159f * fc / SR), a = (g - 1) / (g + 1);
+            float a = ac[0] + (ac[1] - ac[0]) * (i * invN);
             float xl = L[i] + s->fbL * fb, xr = R[i] + s->fbR * fb;
             for (int k = 0; k < 6; k++) {
                 float yl = a * xl + s->apL[k]; s->apL[k] = xl - a * yl; xl = yl;
@@ -162,9 +176,9 @@ void fx_process(int m, int slot, float* L, float* R, int n) {
     }
     case FX_DRIVE: {
         float drive = 1 + p[0] / 127.f * 20, tone = 0.05f + p[1] / 127.f * 0.95f, out = p[2] / 127.f;
-        float norm = 1.f / tanhf(drive * 0.5f + 0.0001f);
+        float norm = 1.f / ftanh(drive * 0.5f + 0.0001f);
         for (int i = 0; i < n; i++) {
-            float yl = tanhf(L[i] * drive * 0.5f) * norm * 0.5f, yr = tanhf(R[i] * drive * 0.5f) * norm * 0.5f;
+            float yl = ftanh(L[i] * drive * 0.5f) * norm * 0.5f, yr = ftanh(R[i] * drive * 0.5f) * norm * 0.5f;
             s->lpL += (yl - s->lpL) * tone; s->lpR += (yr - s->lpR) * tone;
             L[i] = L[i] * dry + s->lpL * wet * out; R[i] = R[i] * dry + s->lpR * wet * out;
         }
@@ -173,7 +187,7 @@ void fx_process(int m, int slot, float* L, float* R, int n) {
     case FX_CRUSH: {
         float levels = powf(2.f, 2 + (127 - p[0]) / 127.f * 12), step = 1 + p[1] / 127.f * 30;
         for (int i = 0; i < n; i++) {
-            if (++s->cnt >= step) { s->cnt -= step; s->holdL = floorf(L[i] * levels) / levels; s->holdR = floorf(R[i] * levels) / levels; }
+            if (++s->cnt >= step) { s->cnt -= step; s->holdL = ffloor(L[i] * levels) / levels; s->holdR = ffloor(R[i] * levels) / levels; }
             L[i] = L[i] * dry + s->holdL * wet; R[i] = R[i] * dry + s->holdR * wet;
         }
         break;
@@ -199,14 +213,15 @@ void fx_process(int m, int slot, float* L, float* R, int n) {
         for (int i = 0; i < n; i++) {
             float x = fmaxf(fabsf(L[i]), fabsf(R[i]));
             s->envC = x > s->envC ? at * s->envC + (1 - at) * x : rl * s->envC + (1 - rl) * x;
-            float g = s->envC > th ? powf(s->envC / th, 1.f / ratio - 1.f) : 1;
+            if ((i & 7) == 0) s->gC = s->envC > th ? powf(s->envC / th, 1.f / ratio - 1.f) : 1;
+            float g = s->gC;
             L[i] = L[i] * dry + L[i] * g * mk * wet; R[i] = R[i] * dry + R[i] * g * mk * wet;
         }
         break;
     }
     case FX_FILTER: {
         float lr = LFOHZ[p[3] & 7], la = p[4] / 127.f * 3;
-        s->lfo += lr * n / SR; if (s->lfo >= 1) s->lfo -= floorf(s->lfo);
+        s->lfo += lr * n / SR; if (s->lfo >= 1) s->lfo -= ffloor(s->lfo);
         float fc = 30.f * exp2f(p[1] / 127.f * 9.f + sinf(6.2831853f * s->lfo) * la);
         fc = fc > SR * 0.45f ? SR * 0.45f : fc;
         float f = 2 * sinf(3.14159f * fc / SR * 0.5f), q = 2 - p[2] / 127.f * 1.9f;

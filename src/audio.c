@@ -13,11 +13,12 @@ static int pendingTick = -1, exporting;
 #define PI2 6.2831853f
 
 static inline float tsec(int v, float mx) { float u = v / 127.f; return u * u * mx + 0.0015f; }
+static inline float ffloor(float x) { int i = (int)x; return (float)(x < i ? i - 1 : i); }
 static inline float fastTanh(float x) { if (x < -3) return -1; if (x > 3) return 1; float x2 = x * x; return x * (27 + x2) / (27 + 9 * x2); }
 static u32 nrng = 22222;
 static inline float noise(void) { nrng = nrng * 1664525u + 1013904223u; return (float)(s32)nrng * (1.f / 2147483648.f); }
 static float SINT[2049];
-static inline float sinTab(float ph) { ph -= floorf(ph); float x = ph * 2048; int i = (int)x; float f = x - i; return SINT[i] + (SINT[i + 1] - SINT[i]) * f; }
+static inline float sinTab(float ph) { ph -= ffloor(ph); float x = ph * 2048; int i = (int)x; float f = x - i; return SINT[i] + (SINT[i + 1] - SINT[i]) * f; }
 
 // ------------------------------------------------------------------ wavetables with band-limited mip levels
 #define NLVL 4
@@ -55,8 +56,7 @@ static void initWavetables(void) {
         buildMips(&builtinWT[t], (const float(*)[256])src, 16);
     }
 }
-static void buildCustom(int ch) {
-    if (!customWT[ch]) customWT[ch] = (WTab*)malloc(sizeof(WTab));
+static void buildCustom(WTab* dst, int ch) {
     static float src[16][256];
     const s8* w = S.ch[ch].wave;
     // frame f keeps progressively more detail: soft at position 0, full drawing at 100%
@@ -64,7 +64,7 @@ static void buildCustom(int ch) {
         int k = (15 - f) * 2;
         for (int i = 0; i < 256; i++) { float a = 0; for (int d = -k; d <= k; d++) a += w[(i + d) & 255]; src[f][i] = a / (2 * k + 1) / 127.f; }
     }
-    buildMips(customWT[ch], (const float(*)[256])src, 16);
+    buildMips(dst, (const float(*)[256])src, 16);
 }
 static inline int mipFor(float hz) { float mh = 0.45f * SR / (hz > 1 ? hz : 1); return mh >= 28 ? 0 : mh >= 12 ? 1 : mh >= 6 ? 2 : 3; }
 
@@ -219,7 +219,7 @@ static void renderSampler(Voice* v, Channel* c, float* L, float* R, int n) {
         float fr = (float)(v->spos - ip);
         float x = s->data[ip] + (s->data[ip + 1] - s->data[ip]) * fr;
         v->spos += rev ? -v->sinc : v->sinc;
-        x = tptRun(&v->fL, x) * (a0 + (a1 - a0) * i / n);
+        x = tptRun(&v->fL, x) * (a0 + (a1 - a0) * (float)i * (1.f / n));
         L[i] += x * v->panL; R[i] += x * v->panR;
     }
     v->last = a1;
@@ -234,7 +234,7 @@ static void elixirFrame(float* out, WTab* T, int posQ8, int lvl) {
 }
 static inline float wtRead(const float* fr, float ph) { float x = ph * 256; int i = (int)x; float f = x - i; return fr[i & 255] + (fr[(i + 1) & 255] - fr[i & 255]) * f; }
 static float lfoShape(int sh, float ph) {
-    ph -= floorf(ph);
+    ph -= ffloor(ph);
     switch (sh & 3) { case 0: return sinTab(ph); case 1: return ph < .5f ? ph * 4 - 1 : 3 - ph * 4; case 2: return 1 - ph * 2; default: return ph < .5f ? 1 : -1; }
 }
 static void renderElixir(Voice* v, Channel* c, float* L, float* R, int n) {
@@ -265,26 +265,39 @@ static void renderElixir(Voice* v, Channel* c, float* L, float* R, int n) {
     for (int u = 0; u < na; u++) { float d = na > 1 ? (u / (float)(na - 1) * 2 - 1) : 0; incA[u] = fa * exp2f(d * p[5] * 0.08f / 12.f * 3) / SR; panA[u] = d * spread; }
     for (int u = 0; u < nb; u++) { float d = nb > 1 ? (u / (float)(nb - 1) * 2 - 1) : 0; incB[u] = fb * exp2f(d * p[12] * 0.08f / 12.f * 3) / SR; panB[u] = d * spread; }
     float ga = la / sqrtf((float)na), gb = lb / sqrtf((float)nb);
+    int mono = spread <= 0.001f || (na == 1 && (!p[6] || nb == 1));
+    if (mono && v->fR.ic1 != v->fL.ic1) { v->fR.ic1 = v->fL.ic1; v->fR.ic2 = v->fL.ic2; }
+    // work on local copies so the compiler keeps phases and filter state in registers
+    float phA[5], phB[5], cA[5], cB[5], dA[5], dB[5];
+    for (int u = 0; u < na; u++) { phA[u] = v->ph[0][u]; cA[u] = ga * (1 - panA[u]); dA[u] = ga * (1 + panA[u]); }
+    for (int u = 0; u < nb; u++) { phB[u] = v->ph[1][u]; cB[u] = gb * (1 - panB[u]); dB[u] = gb * (1 + panB[u]); }
+    const float* restrict wA = v->fA; const float* restrict wB = v->fB;
+    Tpt fl = v->fL, fr = v->fR;
+    float subPh = v->subPh, subInc = fa * 0.5f / SR, invN = 1.f / n, oscB = p[6] != 0;
+    float gL = v->panL * 1.41f * 0.5f, gR = v->panR * 1.41f * 0.5f;
     for (int i = 0; i < n; i++) {
         float l = 0, r = 0;
         for (int u = 0; u < na; u++) {
-            float s = wtRead(v->fA, v->ph[0][u]) * ga;
-            v->ph[0][u] += incA[u]; if (v->ph[0][u] >= 1) v->ph[0][u] -= 1;
-            l += s * (1 - panA[u]); r += s * (1 + panA[u]);
+            float s = wtRead(wA, phA[u]);
+            phA[u] += incA[u]; if (phA[u] >= 1) phA[u] -= 1;
+            l += s * cA[u]; r += s * dA[u];
         }
-        if (p[6])
+        if (oscB)
             for (int u = 0; u < nb; u++) {
-                float s = wtRead(v->fB, v->ph[1][u]) * gb;
-                v->ph[1][u] += incB[u]; if (v->ph[1][u] >= 1) v->ph[1][u] -= 1;
-                l += s * (1 - panB[u]); r += s * (1 + panB[u]);
+                float s = wtRead(wB, phB[u]);
+                phB[u] += incB[u]; if (phB[u] >= 1) phB[u] -= 1;
+                l += s * cB[u]; r += s * dB[u];
             }
-        if (sub > 0) { float s = sinTab(v->subPh) * sub; v->subPh += fa * 0.5f / SR; l += s; r += s; }
+        if (sub > 0) { float s = sinTab(subPh) * sub; subPh += subInc; if (subPh >= 1) subPh -= 1; l += s; r += s; }
         if (nz > 0) { float s = noise() * nz * 0.5f; l += s; r += s; }
         if (drv > 1.01f) { l = fastTanh(l * drv * 0.5f); r = fastTanh(r * drv * 0.5f); }
-        float amp = (a0 + (a1 - a0) * i / n) * 0.5f;
-        L[i] += tptRun(&v->fL, l) * amp * v->panL * 1.41f;
-        R[i] += tptRun(&v->fR, r) * amp * v->panR * 1.41f;
+        float amp = a0 + (a1 - a0) * (float)i * invN;
+        if (mono) { float y = tptRun(&fl, l) * amp; L[i] += y * gL; R[i] += y * gR; }
+        else { L[i] += tptRun(&fl, l) * amp * gL; R[i] += tptRun(&fr, r) * amp * gR; }
     }
+    for (int u = 0; u < na; u++) v->ph[0][u] = phA[u];
+    for (int u = 0; u < nb; u++) v->ph[1][u] = phB[u];
+    v->fL = fl; v->fR = fr; v->subPh = subPh;
     v->last = a1;
     if (v->amp.stage == 4) v->active = 0;
 }
@@ -320,7 +333,7 @@ static void renderTrio(Voice* v, Channel* c, float* L, float* R, int n) {
             x += s * lvl[o];
             v->ph[o][0] += dt; if (v->ph[o][0] >= 1) v->ph[o][0] -= 1;
         }
-        x = tptRun(&v->fL, fastTanh(x * 0.6f)) * (a0 + (a1 - a0) * i / n);
+        x = tptRun(&v->fL, fastTanh(x * 0.6f)) * (a0 + (a1 - a0) * (float)i * (1.f / n));
         L[i] += x * v->panL; R[i] += x * v->panR;
     }
     v->last = a1;
@@ -341,7 +354,7 @@ static void renderFerrum(Voice* v, Channel* c, float* L, float* R, int n) {
         v->tone += (s - v->tone) * ta;
         v->mPh += mi; if (v->mPh >= 1) v->mPh -= 1;
         v->cPh += ci; if (v->cPh >= 1) v->cPh -= 1;
-        float x = v->tone * (a0 + (a1 - a0) * i / n);
+        float x = v->tone * (a0 + (a1 - a0) * (float)i * (1.f / n));
         L[i] += x * v->panL; R[i] += x * v->panR;
     }
     v->last = a1;
@@ -354,7 +367,7 @@ static void renderTwang(Voice* v, Channel* c, float* L, float* R, int n) {
     float body = p[3] / 127.f, drv = 1 + p[4] / 127.f * 8;
     int N = v->lineLen;
     for (int i = 0; i < n; i++) {
-        int i0 = v->widx, i1 = (v->widx + 1) % N;
+        int i0 = v->widx, i1 = v->widx + 1 >= N ? 0 : v->widx + 1;
         float cur = v->line[i0] * (1 - v->lineFrac) + v->line[i1] * v->lineFrac;
         float f = v->lp + (cur - v->lp) * v->damp;
         v->lp = cur;
@@ -362,7 +375,7 @@ static void renderTwang(Voice* v, Channel* c, float* L, float* R, int n) {
         v->widx = i1;
         float y = cur + tptRun(&v->body, cur) * body;
         if (drv > 1.01f) y = fastTanh(y * drv) / fastTanh(drv);
-        y *= (a0 + (a1 - a0) * i / n);
+        y *= (a0 + (a1 - a0) * (float)i * (1.f / n));
         L[i] += y * v->panL; R[i] += y * v->panR;
     }
     v->last = a1;
@@ -380,17 +393,28 @@ static void renderThump(Voice* v, Channel* c, float* L, float* R, int n) {
     if (type == 3 || type == 4) nLvl = 1.f;
     float drv = 1 + p[8] / 127.f * 5;
     float a0 = v->last, a1 = envStep(&v->amp, n) * v->vgain;
+    // exponential decays evaluated once per block, then stepped with a multiplier per sample
+    float t0 = (float)v->t / SR;
+    float nTau = type == 3 ? dec * 0.5f : dec * 0.8f;
+    float eP = expf(-t0 / pDec), mP = expf(-1.f / (pDec * SR));
+    float eB = expf(-t0 / dec),  mB = expf(-1.f / (dec * SR));
+    float eN = expf(-t0 / nTau), mN = expf(-1.f / (nTau * SR));
+    float eC[3], mC[3]; int oC[3];
+    if (type == 4) for (int k = 0; k < 3; k++) {
+        float tau = k < 2 ? 0.006f : dec * 0.7f; oC[k] = (int)(k * 0.011f * SR);
+        eC[k] = v->t >= oC[k] ? expf(-(float)(v->t - oC[k]) / (tau * SR)) : 0; mC[k] = expf(-1.f / (tau * SR));
+    }
+    float clickLen = (float)(SR / 500), clickAmt = p[7] / 127.f, fInc = f0 / SR, invN = 1.f / n;
     for (int i = 0; i < n; i++, v->t++) {
-        float t = (float)v->t / SR;
-        v->tph += f0 * (1.f + pAmt * expf(-t / pDec)) / SR;
-        float bd = sinTab(v->tph) * expf(-t / dec) * bodyLvl, ne;
+        v->tph += fInc * (1.f + pAmt * eP); eP *= mP;
+        float bd = sinTab(v->tph) * eB * bodyLvl, ne; eB *= mB;
         if (type == 4) {
             ne = 0;
-            for (int k = 0; k < 3; k++) { float o = k * 0.011f; if (t >= o) { float e = expf(-(t - o) / (k < 2 ? 0.006f : dec * 0.7f)); if (e > ne) ne = e; } }
-        } else ne = expf(-t / (type == 3 ? dec * 0.5f : dec * 0.8f));
+            for (int k = 0; k < 3; k++) { if (v->t == oC[k]) eC[k] = 1; if (v->t >= oC[k]) { if (eC[k] > ne) ne = eC[k]; eC[k] *= mC[k]; } }
+        } else { ne = eN; eN *= mN; }
         float nz = tptRun(&v->nf, noise()) * ne * nLvl;
-        float click = v->t < SR / 500 ? (p[7] / 127.f) * (1.f - (float)v->t / (SR / 500)) * noise() : 0;
-        float x = fastTanh((bd + nz + click) * drv) * (a0 + (a1 - a0) * i / n);
+        float click = v->t < SR / 500 ? clickAmt * (1.f - v->t / clickLen) * noise() : 0;
+        float x = fastTanh((bd + nz + click) * drv) * (a0 + (a1 - a0) * (float)i * invN);
         L[i] += x * v->panL; R[i] += x * v->panR;
     }
     v->last = a1;
@@ -427,14 +451,14 @@ static void renderChip(Voice* v, Channel* c, float* L, float* R, int n) {
         switch (w) {
         case 0: case 1: case 2: s = ph < v->duty ? 0.8f : -0.8f; break;
         case 3: { int st = (int)(ph * 32); s = (st < 16 ? st : 31 - st) / 7.5f - 1; break; }   // 4-bit triangle
-        case 4: s = floorf((1 - 2 * ph) * 8) / 8; break;
+        case 4: s = ffloor((1 - 2 * ph) * 8) / 8; break;
         default:
             v->nzPh += hz * 4 / SR;
-            if (v->nzPh >= 1) { v->nzPh -= floorf(v->nzPh); int b = ((v->lfsr ^ (v->lfsr >> 1)) & 1); v->lfsr = (v->lfsr >> 1) | (b << 14); v->nzHold = (v->lfsr & 1) ? 0.7f : -0.7f; }
+            if (v->nzPh >= 1) { v->nzPh -= ffloor(v->nzPh); int b = ((v->lfsr ^ (v->lfsr >> 1)) & 1); v->lfsr = (v->lfsr >> 1) | (b << 14); v->nzHold = (v->lfsr & 1) ? 0.7f : -0.7f; }
             s = v->nzHold;
         }
         v->ph[0][0] += inc; if (v->ph[0][0] >= 1) v->ph[0][0] -= 1;
-        float x = s * (a0 + (a1 - a0) * i / n) * 0.6f;
+        float x = s * (a0 + (a1 - a0) * (float)i * (1.f / n)) * 0.6f;
         L[i] += x * v->panL; R[i] += x * v->panR;
     }
     v->last = a1;
@@ -450,16 +474,13 @@ static SDL_AudioDeviceID dev;
 void eng_channel_changed(int ch) {
     if (ch < 0 || ch >= MAX_CH) return;
     if (S.ch[ch].gen == GEN_ELIXIR) {
-        WTab* old = customWT[ch];
-        if (!old) { SDL_LockAudio(); buildCustom(ch); SDL_UnlockAudio(); }
-        else {
-            WTab* nw = (WTab*)malloc(sizeof(WTab));
-            WTab* keep = customWT[ch];
-            customWT[ch] = nw;   // build into the new table without the lock, then swap
-            buildCustom(ch);
-            (void)keep;
-            SDL_LockAudio(); free(old); SDL_UnlockAudio();
-        }
+        // Build the new table off to the side, then swap it in with a lock held only
+        // for a pointer swap, so the audio thread never reads a half-built table.
+        WTab* nw = (WTab*)malloc(sizeof(WTab));
+        if (!nw) return;
+        buildCustom(nw, ch);
+        SDL_LockAudio(); WTab* old = customWT[ch]; customWT[ch] = nw; SDL_UnlockAudio();
+        free(old);
     }
 }
 
@@ -664,12 +685,26 @@ void eng_render(float* out, int frames) {
     }
 }
 
+#ifdef __vita__
+#include <psp2/kernel/threadmgr.h>
+#endif
 static void audioCallback(void* ud, Uint8* stream, int len) {
     (void)ud;
+    static int threadSetup;
+    if (!threadSetup) {
+        threadSetup = 1;
+#ifdef __vita__
+        sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_1);
+#endif
+#if defined(__arm__)
+        // flush denormals to zero: decaying reverb/filter tails otherwise get very slow on ARM
+        unsigned fpscr; __asm__ volatile("vmrs %0, fpscr" : "=r"(fpscr)); fpscr |= (1u << 24); __asm__ volatile("vmsr fpscr, %0" : : "r"(fpscr));
+#endif
+    }
     u64 t0 = SDL_GetPerformanceCounter();
     int frames = len / 4;
-    static float buf[8192];
-    if (frames > 4096) frames = 4096;
+    static float buf[16384];
+    if (frames > 8192) frames = 8192;
     eng_render(buf, frames);
     s16* o = (s16*)stream;
     for (int i = 0; i < frames * 2; i++) { float x = buf[i] * 32767.f; o[i] = (s16)(x > 32767 ? 32767 : x < -32768 ? -32768 : x); }
@@ -685,6 +720,9 @@ void audio_init(void) {
     SDL_AudioSpec want = {0}, have;
     want.freq = SR; want.format = AUDIO_S16SYS; want.channels = 2;
     want.samples = CFG.latency == 0 ? 512 : CFG.latency == 2 ? 2048 : 1024;
+#ifdef __vita__
+    want.samples *= 2;   // Vita: 1024 / 2048 / 4096 - its CPU needs more headroom between callbacks
+#endif
     want.callback = audioCallback;
 #ifdef __EMSCRIPTEN__
     if (want.samples < 2048) want.samples = 2048;   // browsers need a bigger buffer to avoid crackle

@@ -19,6 +19,8 @@ void web_download(const char* path) {
 #endif
 
 #ifdef __vita__
+#include <psp2/power.h>
+#include <psp2/kernel/threadmgr.h>
 int _newlib_heap_size_user = 192 * 1024 * 1024;
 // Vita SDL joystick button order
 enum { VB_TRIANGLE, VB_CIRCLE, VB_CROSS, VB_SQUARE, VB_L, VB_R, VB_DOWN, VB_LEFT, VB_UP, VB_RIGHT, VB_SELECT, VB_START };
@@ -124,6 +126,15 @@ EMSCRIPTEN_KEEPALIVE void kordex_start(void);
 #endif
 
 static void startApp(void) {
+#ifdef __vita__
+    // Run at full speed (the default is 333 MHz) and keep the UI on core 0;
+    // the audio thread pins itself to core 1 so drawing can never starve it.
+    scePowerSetArmClockFrequency(444);
+    scePowerSetBusClockFrequency(222);
+    scePowerSetGpuClockFrequency(222);
+    scePowerSetGpuXbarClockFrequency(166);
+    sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_0);
+#endif
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
     SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
 #ifdef __EMSCRIPTEN__

@@ -57,7 +57,8 @@ void view_mixer(void) {
     for (int s = 0; s < NFX; s++) {
         FxSlot* F = &M->fx[s];
         float ry = sy + 52 + s * 58;
-        g_round(px + 8, ry, pw - 16, 52, T->radius, T->panel2);
+        if (F->type) g_bevel(px + 8, ry, pw - 16, 52, T->radius + 1, T->panel2, 0);
+        else g_well(px + 8, ry, pw - 16, 52, T->radius + 1, col_shade(T->panel, -.1f));
         if (F->type) {
             Col fc = FXS[F->type].color;
             g_round(px + 8, ry, 5, 52, 2, fc);
@@ -425,8 +426,8 @@ void view_settings(void) {
     for (int i = 0; i < NTHEMES; i++) {
         const Theme* th = &THEMES[i];
         float tx = x + 8 + (i % cols) * (cw + 8), ty = cy + (i / cols) * (chh + 8);
-        g_round(tx, ty, cw, chh, th->radius, th->bg);
-        g_round(tx, ty, cw, 18, th->radius, th->header);
+        g_bevel(tx, ty, cw, chh, th->radius + 1, th->bg, CFG.theme == i ? BV_DOWN : 0);
+        g_roundg(tx + 1, ty + 1, cw - 2, 18, th->radius, col_shade(th->header, .1f), th->header);
         g_text(F_BOLD, tx + 8, ty + 2, th->name, th->text);
         for (int k = 0; k < 6; k++) g_round(tx + 8 + k * 14, ty + 24, 10, 16, 2, (k & 1) ? th->stepB : th->stepA);
         g_round(tx + 8 + 2 * 14, ty + 24, 10, 16, 2, th->stepOn);
@@ -441,7 +442,11 @@ void view_settings(void) {
     panel(x + 8, cy, w / 2 - 12, h - (cy - y) - 8, "AUDIO & PLAYBACK");
     float lx = x + 18, ly = cy + 28, pw2 = w / 2 - 12;
     g_text(F_BODY, lx, ly + 5, "Audio buffer", T->text);
+#ifdef __vita__
+    static const char* LAT[3] = {"1024", "2048", "4096"};
+#else
     static const char* LAT[3] = {"512", "1024", "2048"};
+#endif
     for (int i = 0; i < 3; i++) if (button(lx + 104 + i * 52, ly, 48, 26, LAT[i], CFG.latency == i)) { CFG.latency = i; settings_save(); toast("Restart the app to apply the new buffer size"); }
     ly += 34;
     g_text(F_BODY, lx, ly + 4, "Metronome", T->text);
@@ -479,7 +484,7 @@ static int item(float x, float y, float w, const char* label, Col dot, int sel, 
     if (on) g_round(x + 2, y, w - 4, 24, 4, col_a(T->accent, sel ? 60 : 30));
     g_circle(x + 12, y + 12, 4, dot);
     g_textfit(F_BODY, x + 22, y + 5, w - (plus ? 52 : 28), label, T->text);
-    if (plus) { g_round(x + w - 28, y + 3, 22, 18, 4, T->panel2); g_icon(IC_PLUS, x + w - 17, y + 12, 12, T->accent); if (hit(x + w - 30, y, 30, 24)) return 2; }
+    if (plus) { g_bevel(x + w - 28, y + 3, 22, 18, 4, T->panel2, uiInput && IN.down && over(x + w - 30, y, 30, 24) ? BV_DOWN : 0); g_icon(IC_PLUS, x + w - 17, y + 12, 12, T->accent); if (hit(x + w - 30, y, 30, 24)) return 2; }
     return hit(x, y, w - (plus ? 30 : 0), 24) ? 1 : 0;
 }
 
@@ -489,9 +494,10 @@ void view_browser(float x, float y, float w, float h) {
     float cy = y + 6;
     for (int s = 0; s < 8; s++) {
         int open = brSec == s;
-        g_roundg(x + 4, cy, w - 8, 24, T->radius, open ? col_mix(T->header, T->accent, .2f) : T->header, T->header2);
-        g_icon(open ? IC_DOWN : IC_RIGHT, x + 15, cy + 12, 10, T->dim);
-        g_text(F_BOLD, x + 26, cy + 5, SECN[s], open ? T->text : T->dim);
+        g_bevel(x + 4, cy, w - 8, 24, T->radius + 1, open ? col_mix(T->header, T->accent, .2f) : T->header, open ? BV_DOWN : 0);
+        g_icon(open ? IC_DOWN : IC_RIGHT, x + 15, cy + 12, 10, T->text);
+        g_text(F_BOLD, x + 26, cy + 6, SECN[s], col_a(0, 110));
+        g_text(F_BOLD, x + 26, cy + 5, SECN[s], T->text);
         if (hit(x + 4, cy, w - 8, 24)) { brSec = open ? -1 : s; brScroll = 0; if (s == 6) projN = -1; if (s == 7) brFdpN = -1; }
         cy += 27;
         if (!open) continue;

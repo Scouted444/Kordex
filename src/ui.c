@@ -21,32 +21,30 @@ void mark_dirty(void) { U.dirty = 1; }
 // ------------------------------------------------------------------ widgets
 int button(float x, float y, float w, float h, const char* label, int on) {
     int ho = uiInput && IN.down && over(x, y, w, h);
-    Col t = on ? T->accent : T->panel2, b = on ? col_shade(T->accent, -.2f) : col_shade(T->panel2, -.12f);
-    if (ho) { t = col_shade(t, .12f); b = col_shade(b, .12f); }
-    g_roundg(x, y, w, h, T->radius, t, b);
-    g_rframe(x, y, w, h, T->radius, 1, on ? col_shade(T->accent, -.4f) : T->border);
+    g_bevel(x, y, w, h, T->radius + 1, on ? T->accent : T->panel2, (ho ? BV_DOWN : 0) | (on ? BV_LIT : 0));
     if (label) {
         int f = h >= 26 ? F_BOLD : F_SMALL;
-        g_textc(f, x, y + (h - font_h(f)) / 2, w, label, on ? (col_shade(T->accent, -.85f)) : T->text);
+        float ty = y + (h - font_h(f)) / 2 + (ho ? 1 : 0);
+        Col tc = on ? col_shade(T->accent, -.85f) : T->text;
+        if (!ho) g_textc(f, x, ty + 1, w, label, on ? col_a(0xFFFFFF, 70) : col_a(0, 120));   // engraved text
+        g_textc(f, x, ty, w, label, tc);
     }
     return hit(x, y, w, h);
 }
 int ibutton(float x, float y, float w, float h, int icon, int on) {
     int ho = uiInput && IN.down && over(x, y, w, h);
-    Col t = on ? T->accent : T->panel2;
-    if (ho) t = col_shade(t, .15f);
-    g_roundg(x, y, w, h, T->radius, col_shade(t, .05f), col_shade(t, -.1f));
-    g_rframe(x, y, w, h, T->radius, 1, on ? col_shade(T->accent, -.4f) : T->border);
-    g_icon(icon, x + w / 2, y + h / 2, h * 0.62f, on ? col_shade(T->accent, -.85f) : T->text);
+    g_bevel(x, y, w, h, T->radius + 1, on ? T->accent : T->panel2, (ho ? BV_DOWN : 0) | (on ? BV_LIT : 0));
+    float oy = ho ? 1 : 0;
+    if (!ho) g_icon(icon, x + w / 2, y + h / 2 + 1, h * 0.62f, on ? col_a(0xFFFFFF, 70) : col_a(0, 120));
+    g_icon(icon, x + w / 2, y + h / 2 + oy, h * 0.62f, on ? col_shade(T->accent, -.85f) : T->text);
     return hit(x, y, w, h);
 }
 int tbutton(float x, float y, float w, float h, int icon, const char* label, int on) {
     int ho = uiInput && IN.down && over(x, y, w, h);
-    Col t = on ? col_a(T->accent, 60) : (ho ? T->panel2 : col_a(T->panel2, 0));
-    g_round(x, y, w, h, T->radius, t);
-    if (on) g_rect(x + 3, y + h - 2, w - 6, 2, T->accent);
-    g_icon(icon, x + 14, y + h / 2, 16, on ? T->accent : T->text);
-    g_text(F_BODY, x + 26, y + (h - font_h(F_BODY)) / 2, label, on ? T->accent : T->text);
+    g_bevel(x, y, w, h, T->radius + 1, on ? col_mix(T->panel2, T->accent, .35f) : T->panel2, (ho || on ? BV_DOWN : 0));
+    float oy = ho || on ? 1 : 0;
+    g_icon(icon, x + 14, y + h / 2 + oy, 16, on ? T->accent : T->text);
+    g_text(F_BODY, x + 26, y + (h - font_h(F_BODY)) / 2 + oy, label, on ? T->accent : T->text);
     return hit(x, y, w, h);
 }
 
@@ -76,9 +74,7 @@ int knob(u8* v, int mn, int mx, int def, float cx, float cy, float r, Col acc) {
     float a0 = 2.356f, a1 = 2.356f + 4.712f;
     g_arc(cx, cy, r + 4, 3, a0, a1, col_a(T->border, 200));
     g_arc(cx, cy, r + 4, 3, a0, a0 + (a1 - a0) * t, acc);
-    g_circle(cx, cy + 1, r, col_shade(T->knob, -.5f));
-    g_circle(cx, cy, r, T->knob);
-    g_circle(cx, cy - r * .15f, r * .8f, col_shade(T->knob, .12f));
+    g_dome(cx, cy, r, T->knob);
     float a = a0 + (a1 - a0) * t;
     g_line(cx + cosf(a) * r * .25f, cy + sinf(a) * r * .25f, cx + cosf(a) * r * .85f, cy + sinf(a) * r * .85f, 2.2f, T->text);
     if (activeId == id) { char b[16]; sprintf(b, "%d", *v); valueTip(cx, cy - r, b); }
@@ -102,32 +98,34 @@ int vfader(u8* v, int mx, float x, float y, float w, float h, Col acc) {
         else { activeId = 0; changed = 2; }
     }
     float cx = x + w / 2;
-    g_round(cx - 2, y + 4, 4, h - 8, 2, col_shade(T->bg2, -.3f));
+    g_well(cx - 3, y + 4, 6, h - 8, 3, col_shade(T->bg2, -.2f));
     float fy = y + h - 8 - (*v / (float)mx) * (h - 16);
     g_rect(cx - 1, fy, 2, y + h - 4 - fy, col_a(acc, 160));
-    g_roundg(cx - w / 2 + 2, fy - 7, w - 4, 14, 3, col_shade(T->knob, .25f), col_shade(T->knob, -.2f));
+    g_bevel(cx - w / 2 + 2, fy - 8, w - 4, 16, 3, T->knob, activeId == id ? BV_DOWN : 0);
     g_rect(cx - w / 2 + 4, fy - 1, w - 8, 2, acc);
     if (activeId == id) { char b[16]; sprintf(b, "%d%%", *v); valueTip(cx, fy, b); }
     if (changed) mark_dirty();
     return changed;
 }
 int led(int on, float cx, float cy, float r) {
-    g_circle(cx, cy, r + 1, col_shade(T->bg2, -.4f));
-    g_circle(cx, cy, r, on ? T->good : col_shade(T->good, -.75f));
-    if (on) g_circle(cx - r * .3f, cy - r * .3f, r * .35f, col_a(0xFFFFFFFF, 160));
+    if (on) g_radial(cx, cy, r * 2.2f, col_a(T->good, 90), col_a(T->good, 0));
+    g_circle(cx, cy + 1, r + 1.5f, col_a(0xFFFFFF, 30));
+    g_circle(cx, cy, r + 1.5f, col_shade(T->bg2, -.55f));
+    g_radial(cx, cy, r, on ? col_shade(T->good, .35f) : col_shade(T->good, -.6f), on ? col_shade(T->good, -.15f) : col_shade(T->good, -.85f));
+    g_radial(cx - r * .3f, cy - r * .35f, r * .5f, col_a(0xFFFFFF, on ? 200 : 90), col_a(0xFFFFFF, 0));
     return hit(cx - r - 5, cy - r - 5, 2 * r + 10, 2 * r + 10);
 }
 void panel(float x, float y, float w, float h, const char* title) {
     g_round(x, y, w, h, T->radius, T->panel);
     g_rframe(x, y, w, h, T->radius, 1, T->border);
     if (title) {
-        g_roundg(x + 1, y + 1, w - 2, 20, T->radius, T->header, T->header2);
+        g_roundg(x + 1, y + 1, w - 2, 20, T->radius, col_shade(T->header, .08f), T->header2);
+        g_rect(x + 1 + T->radius, y + 1, w - 2 - 2 * T->radius, 1, col_a(0xFFFFFF, 45));
         g_text(F_SMALL, x + 8, y + 4, title, T->dim);
     }
 }
 void lcd(float x, float y, float w, float h, const char* text, const char* label) {
-    g_round(x, y, w, h, 4, T->lcd);
-    g_rframe(x, y, w, h, 4, 1, col_shade(T->lcd, -.5f));
+    g_well(x, y, w, h, 4, T->lcd);
     int f = h >= 34 ? F_TITLE : F_BOLD;
     g_textc(f, x, y + (label ? 3 : (h - font_h(f)) / 2), w, text, T->lcdText);
     if (label) g_textc(F_SMALL, x, y + h - 14, w, label, col_a(T->lcdText, 120));
@@ -353,7 +351,7 @@ static void topBar(void) {
     float mx = 30;
     for (int i = 0; i < 5; i++) {
         float w = g_textw(F_BOLD, MN[i]) + 16;
-        if (over(mx, 0, w, 24) && IN.down && uiInput) g_round(mx, 2, w, 20, 4, col_a(T->accent, 60));
+        if (over(mx, 0, w, 24) && IN.down && uiInput) g_bevel(mx, 2, w, 20, 4, col_mix(T->header, T->accent, .4f), BV_DOWN);
         g_text(F_BOLD, mx + 8, 5, MN[i], T->text);
         if (hit(mx, 0, w, 24)) {
             static const char* FM[] = {"New project", "Open...", "Save", "Save as...", "-", "Export song to WAV", "-", "Demo: Neon Drive", "Demo: Lo-Fi Sunday", "Demo: Arcade Rush"};
@@ -376,16 +374,17 @@ static void topBar(void) {
     snprintf(t, sizeof t, "%s%s", U.projectName[0] ? U.projectName : S.title, U.dirty ? " *" : "");
     g_textr(F_BOLD, SCREEN_W - 92, 5, t, T->text);
     snprintf(t, sizeof t, "CPU %d%%", (int)(TR.cpu * 100));
-    g_round(SCREEN_W - 82, 4, 76, 16, 4, T->lcd);
+    g_well(SCREEN_W - 82, 4, 76, 16, 4, T->lcd);
     g_rect(SCREEN_W - 80, 15, 72 * clampf(TR.cpu, 0, 1), 3, TR.cpu > .8f ? T->bad : T->good);
     g_textc(F_SMALL, SCREEN_W - 82, 4, 76, t, T->lcdText);
 
     // row 2: toolbar
-    g_grad(0, 24, SCREEN_W, TOP_H - 24, T->header, T->header2);
+    g_grad(0, 24, SCREEN_W, TOP_H - 24, col_shade(T->header, .06f), T->header2);
+    g_rect(0, 24, SCREEN_W, 1, col_a(0xFFFFFF, 40));
     g_rect(0, TOP_H - 1, SCREEN_W, 1, T->border);
     float y = 28, bh = 32;
     // PAT / SONG
-    g_round(8, y, 66, bh, 6, T->lcd);
+    g_well(8, y, 66, bh, 6, T->lcd);
     g_text(F_BOLD, 16, y + 2, "PAT", TR.songMode ? T->dim : T->accent);
     g_text(F_BOLD, 16, y + 16, "SONG", TR.songMode ? T->accent : T->dim);
     g_circle(62, y + 9, 4, TR.songMode ? col_a(T->good, 50) : T->good);

@@ -248,3 +248,42 @@ void g_icon(int ic, float x, float y, float s, Col c) {
     case IC_PATTERN: for (int i = 0; i < 4; i++) for (int j = 0; j < 2; j++) g_rect(x - h * .75f + i * h * .4f, y - h * .45f + j * h * .55f, h * .3f, h * .4f, (i + j) & 1 ? c : col_a(c, 110)); break;
     }
 }
+
+// ------------------------------------------------------------------ 2000s-style depth
+// Glossy raised button: drop shadow, dark outline, lit-from-above body, glass shine
+// on the top half and a bright top edge. BV_DOWN = pushed in, BV_LIT = switched on (glows).
+void g_radial(float cx, float cy, float r, Col in, Col out) { fan(cx, cy, r, 0, 6.2831853f, in, out, r < 6 ? 12 : r < 20 ? 20 : 32); }
+void g_bevel(float x, float y, float w, float h, float r, Col base, int st) {
+    int down = st & BV_DOWN, lit = st & BV_LIT;
+    if (r > h / 2) r = h / 2;
+    if (lit && !(st & BV_NOGLOW)) g_round(x - 2, y - 2, w + 4, h + 4, r + 2, col_a(base, 70));
+    if (!down) g_round(x, y + 1.5f, w, h, r, col_a(0, 120));                     // drop shadow
+    g_round(x, y, w, h, r, col_shade(base, -.62f));                               // outline
+    float ri = r > 1 ? r - 1 : 0;
+    if (down) {
+        g_roundg(x + 1, y + 1, w - 2, h - 2, ri, col_shade(base, -.30f), col_shade(base, .02f));
+        g_roundg(x + 1, y + 1, w - 2, 4 < h / 3 ? 4 : h / 3, ri, col_a(0, 90), col_a(0, 0));   // inner shadow
+    } else {
+        g_roundg(x + 1, y + 1, w - 2, h - 2, ri, col_shade(base, lit ? .30f : .26f), col_shade(base, -.20f));
+        float gh = (h - 2) * 0.5f, gr = ri > 1 ? ri - 1 : 0;
+        g_roundg(x + 2, y + 2, w - 4, gh, gr, col_a(0xFFFFFF, lit ? 105 : 78), col_a(0xFFFFFF, lit ? 34 : 16));   // gloss
+        g_rect(x + (r > 2 ? r : 2), y + 1, w - 2 * (r > 2 ? r : 2), 1, col_a(0xFFFFFF, lit ? 150 : 115));     // top edge
+        g_rect(x + (r > 2 ? r : 2), y + h - 2, w - 2 * (r > 2 ? r : 2), 1, col_a(0, 60));                       // bottom edge
+    }
+}
+// Sunken well (LCDs, slots): inner shadow on top, light lip on the bottom edge.
+void g_well(float x, float y, float w, float h, float r, Col base) {
+    g_round(x, y + 1, w, h, r, col_a(0xFFFFFF, 34));        // light lip below
+    g_round(x, y, w, h, r, col_shade(base, -.55f));         // dark rim
+    float ri = r > 1 ? r - 1 : 0;
+    g_roundg(x + 1, y + 1, w - 2, h - 2, ri, col_shade(base, -.25f), base);
+    g_roundg(x + 1, y + 1, w - 2, h / 3, ri, col_a(0, 80), col_a(0, 0));
+}
+// Domed knob cap with a specular highlight.
+void g_dome(float cx, float cy, float r, Col base) {
+    g_circle(cx, cy + 2, r + 1, col_a(0, 110));
+    g_circle(cx, cy, r + 1, col_shade(base, -.6f));
+    g_radial(cx, cy, r, col_shade(base, .05f), col_shade(base, -.35f));
+    g_radial(cx, cy - r * .12f, r * .82f, col_shade(base, .32f), col_shade(base, .02f));
+    g_radial(cx - r * .28f, cy - r * .38f, r * .42f, col_a(0xFFFFFF, 150), col_a(0xFFFFFF, 0));
+}
